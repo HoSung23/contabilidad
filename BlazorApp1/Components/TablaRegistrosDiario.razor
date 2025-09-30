@@ -1,0 +1,93 @@
+﻿@using BlazorApp1.Data
+@using BlazorApp1.Data.Models
+@using BlazorApp1.Components.Account.Shared
+@using Microsoft.EntityFrameworkCore
+@using Microsoft.AspNetCore.Identity
+
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject IDbContextFactory<ApplicationDbContext> DbContextFactory
+@inject UserManager<ApplicationUser> usermanager
+
+<h3 class="text-center">Registros del Día</h3>
+
+<table class="table table-bordered">
+    <thead>
+        <tr>
+            <th>ID</th>
+            <th>Cliente</th>
+            <th>Descripción</th>
+            <th>Fecha</th>
+            <th>Estado</th>
+        </tr>
+    </thead>
+    <tbody>
+        @if (RegistrosDiarios.Any())
+        {
+            @foreach (var registro in RegistrosDiarios)
+            {
+                <tr>
+                    <td>@registro.Id</td>
+                    <td>@registro.Cliente</td>
+                    <td>@registro.Descripcion</td>
+                    <td>@registro.Fecha.ToString("dd/MM/yyyy")</td>
+                    <td>@registro.Estado</td>
+                </tr>
+            }
+        }
+        else
+        {
+            <tr>
+                <td colspan="5" class="text-center">No hay registros disponibles para hoy</td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+@code {
+    private List<Registros> RegistrosDiarios { get; set; } = new();
+    private string? UserName;
+    private string? UserLastName;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+            var userPrincipal = authState.User;
+
+            if (userPrincipal.Identity?.IsAuthenticated == true)
+            {
+                var currentUser = await usermanager.GetUserAsync(userPrincipal);
+                UserName = currentUser?.FirstName ?? userPrincipal.Identity.Name;
+                UserLastName = currentUser?.LastName;
+            }
+
+            // Reutilizar el método de Registro.razor para cargar los registros
+            RegistrosDiarios = await CargarRegistrosAsync(UserName, UserLastName);
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"Error al cargar los registros diarios: {ex.Message}");
+        }
+    }
+
+    private async Task<List<Registros>> CargarRegistrosAsync(string? userName, string? userLastName)
+    {
+        try
+        {
+            await using var dbContext = DbContextFactory.CreateDbContext();
+
+            // Filtrar registros por usuario y fecha actual
+            return await dbContext.Registros
+                .Where(r => r.Nombre == $"{userName} {userLastName}" && r.Fecha.Date == DateTime.Now.Date && r.Estado == "Nuevo")
+                .OrderBy(r => r.Id)
+                .ToListAsync();
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"Error al cargar los registros: {ex.Message}");
+            return new List<Registros>();
+        }
+    }
+
+}

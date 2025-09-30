@@ -1,0 +1,186 @@
+﻿@page "/mis-egresos"
+
+@using BlazorApp1.Data.Models
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Identity
+@using BlazorApp1.Data
+@using Microsoft.EntityFrameworkCore
+
+@rendermode InteractiveServer
+
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject IDbContextFactory<ApplicationDbContext> DbContextFactory
+@inject UserManager<ApplicationUser> UserManager
+
+<h3>Mis Egresos</h3>
+
+<div class="mb-3 row">
+    <div class="col-md-3">
+        <label>Tipo de egreso:</label>
+        <select class="form-control" @bind="filtroTipo">
+            <option value="">Todos</option>
+            <option value="Efectivo">Efectivo</option>
+            <option value="Cheque">Cheque</option>
+            <option value="Deposito">Depósito</option>
+            <option value="Transferencia">Transferencia</option>
+        </select>
+    </div>
+    <div class="col-md-3">
+        <label>Desde:</label>
+        <InputDate @bind-Value="filtroDesde" class="form-control" />
+    </div>
+    <div class="col-md-3">
+        <label>Hasta:</label>
+        <InputDate @bind-Value="filtroHasta" class="form-control" />
+    </div>
+    <div class="col-md-3 d-flex align-items-end">
+        <button class="btn btn-primary" @onclick="FiltrarEgresos">Filtrar</button>
+        <button class="btn btn-secondary ms-2" @onclick="LimpiarFiltros">Limpiar</button>
+    </div>
+</div>
+
+@if (isLoading)
+{
+    <p>Cargando...</p>
+}
+else if (userEgresos.Any())
+{
+    <table class="table table-bordered">
+        <thead>
+            <tr>
+                <th>Fecha</th>
+                <th>Tipo</th>
+                <th>Concepto</th>
+                <th>Nombre</th>
+                <th>Destinatario</th>
+                <th>Valor (Q)</th>
+                <th>Comprobante</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var egreso in userEgresos)
+            {
+                <tr>
+                    <td>@egreso.FechaRegistro.ToString("dd/MM/yyyy")</td>
+                    <td>@egreso.TipoEgreso</td>
+                    <td>@egreso.Concepto</td>
+                    <td>@egreso.Nombre</td>
+                    <td>@egreso.Destinatario</td>
+                    <td>@egreso.Valor.ToString("N2")</td>
+                    <td>
+                        @if (egreso.ComprobantePdf != null)
+                        {
+                            <button class="btn btn-link" @onclick="() => ShowPdf(egreso.Id)">Ver PDF</button>
+                        }
+                        else
+                        {
+                            <span class="text-muted">No adjunto</span>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+else
+{
+    <p>No tienes egresos registrados.</p>
+}
+
+@if (showPdfModal)
+{
+    <div style="position:fixed;top:0;left:0;width:100vw;height:100vh;background:rgba(0,0,0,0.7);z-index:1000;display:flex;align-items:center;justify-content:center;">
+        <div style="background:white;position:relative;width:98vw;height:90vh;max-width:98vw;max-height:90vh;padding:0;box-shadow:0 0 20px #000;display:flex;flex-direction:column;">
+            <button @onclick="ClosePdf" style="position:absolute;top:10px;right:20px;font-size:2rem;background:none;border:none;z-index:10;">&times;</button>
+            @if (!string.IsNullOrEmpty(pdfUrl))
+            {
+                <iframe src="@pdfUrl"
+                        style="flex:1 1 auto;width:100%;height:100%;border:none;"
+                        allowfullscreen></iframe>
+            }
+            else
+            {
+                <div style="flex:1 1 auto;display:flex;align-items:center;justify-content:center;">Cargando PDF...</div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private List<Egreso> userEgresos = new();
+    private bool isLoading = true;
+
+    private bool showPdfModal = false;
+    private string? pdfUrl;
+
+    // Filtros
+    private string filtroTipo = "";
+    private DateTime? filtroDesde;
+    private DateTime? filtroHasta;
+
+    private string? nombreCompleto;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        var user = authState.User;
+
+        if (user.Identity?.IsAuthenticated == true)
+        {
+            var appUser = await UserManager.GetUserAsync(user);
+            nombreCompleto = $"{appUser?.FirstName} {appUser?.LastName}".Trim();
+            await CargarEgresos();
+        }
+
+        isLoading = false;
+    }
+
+    private async Task CargarEgresos()
+    {
+        await using var dbContext = await DbContextFactory.CreateDbContextAsync();
+        var query = dbContext.Egresos
+            .Where(e => e.Recibido == nombreCompleto);
+
+        if (!string.IsNullOrEmpty(filtroTipo))
+            query = query.Where(e => e.TipoEgreso == filtroTipo);
+
+        if (filtroDesde.HasValue)
+            query = query.Where(e => e.FechaRegistro >= filtroDesde.Value);
+
+        if (filtroHasta.HasValue)
+            query = query.Where(e => e.FechaRegistro <= filtroHasta.Value);
+
+        userEgresos = await query
+            .OrderByDescending(e => e.FechaRegistro)
+            .ToListAsync();
+    }
+
+    private async Task FiltrarEgresos()
+    {
+        isLoading = true;
+        await CargarEgresos();
+        isLoading = false;
+    }
+
+    private async Task LimpiarFiltros()
+    {
+        filtroTipo = "";
+        filtroDesde = null;
+        filtroHasta = null;
+        isLoading = true;
+        await CargarEgresos();
+        isLoading = false;
+    }
+
+    private void ShowPdf(int egresoId)
+    {
+        pdfUrl = $"/api/egresos/comprobante/{egresoId}";
+        showPdfModal = true;
+    }
+
+    private void ClosePdf()
+    {
+        showPdfModal = false;
+        pdfUrl = null;
+    }
+}

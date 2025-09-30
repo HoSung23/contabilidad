@@ -1,0 +1,104 @@
+﻿@page "/admin-crear-notificacion"
+
+@using BlazorApp1.Data.Models
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.EntityFrameworkCore
+@using BlazorApp1.Data
+@inject IDbContextFactory<ApplicationDbContext> DbContextFactory
+@inject UserManager<ApplicationUser> UserManager
+
+@rendermode InteractiveServer
+
+<h4>Crear Notificación</h4>
+
+<EditForm Model="@nuevaNotificacion" OnValidSubmit="EnviarNotificacion" FormName="crearNotificacionForm">
+    <DataAnnotationsValidator />
+    <div class="mb-2">
+        <label>Título:</label>
+        <InputText @bind-Value="nuevaNotificacion.Titulo" class="form-control" />
+    </div>
+    <div class="mb-2">
+        <label>Mensaje:</label>
+        <InputTextArea @bind-Value="nuevaNotificacion.Mensaje" class="form-control" />
+    </div>
+    <div class="mb-2">
+        <label>Destinatarios:</label>
+        <div style="max-height:200px;overflow:auto;">
+            @foreach (var user in usuarios)
+            {
+                <div>
+                    <input type="checkbox" @bind="user.Selected" />
+                    @user.Nombre (@user.Email)
+                </div>
+            }
+        </div>
+    </div>
+    <button class="btn btn-primary" type="submit">Enviar</button>
+</EditForm>
+
+@if (!string.IsNullOrEmpty(NotificationMessage))
+{
+    <div class="alert alert-success mt-2">@NotificationMessage</div>
+}
+
+@code {
+    private Notificacion nuevaNotificacion = new();
+    private List<UsuarioSeleccion> usuarios = new();
+    private string? NotificationMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await using var db = await DbContextFactory.CreateDbContextAsync();
+        usuarios = await db.Users
+            .Select(u => new UsuarioSeleccion
+            {
+                Id = u.Id,
+                Nombre = (u.FirstName + " " + u.LastName).Trim(),
+                Email = u.Email ?? "",
+                Selected = false
+            }).ToListAsync();
+    }
+
+    private async Task EnviarNotificacion()
+    {
+        var destinatarios = usuarios.Where(u => u.Selected).ToList();
+        if (!destinatarios.Any())
+        {
+            NotificationMessage = "Selecciona al menos un destinatario.";
+            return;
+        }
+
+        await using var db = await DbContextFactory.CreateDbContextAsync();
+        var noti = new Notificacion
+        {
+            Titulo = nuevaNotificacion.Titulo,
+            Mensaje = nuevaNotificacion.Mensaje,
+            FechaCreacion = DateTime.Now,
+            RemitenteId = null // Puedes asignar el ID del admin si lo deseas
+        };
+        db.Notificaciones.Add(noti);
+        await db.SaveChangesAsync();
+
+        foreach (var dest in destinatarios)
+        {
+            db.NotificacionUsuarios.Add(new NotificacionUsuario
+            {
+                NotificacionId = noti.Id,
+                UsuarioId = dest.Id
+            });
+        }
+        await db.SaveChangesAsync();
+
+        NotificationMessage = "Notificación enviada.";
+        nuevaNotificacion = new();
+        usuarios.ForEach(u => u.Selected = false);
+    }
+
+    private class UsuarioSeleccion
+    {
+        public string Id { get; set; } = "";
+        public string Nombre { get; set; } = "";
+        public string Email { get; set; } = "";
+        public bool Selected { get; set; }
+    }
+}

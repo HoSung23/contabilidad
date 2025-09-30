@@ -1,0 +1,58 @@
+@using BlazorApp1.Data.Models
+@using Microsoft.EntityFrameworkCore
+@using BlazorApp1.Data
+@inject IDbContextFactory<ApplicationDbContext> DbContextFactory
+@inject AuthenticationStateProvider AuthStateProvider
+
+<h4>Notificaciones no leídas</h4>
+@if (notificaciones.Any())
+{
+    <ul class="list-group">
+        @foreach (var n in notificaciones)
+        {
+            <li class="list-group-item fw-bold">
+                <div>
+                    <span>@n.Notificacion?.Titulo</span>
+                    <button class="btn btn-sm btn-link" @onclick="() => MarcarComoVisto(n.Id)">Marcar como visto</button>
+                </div>
+                <div>@n.Notificacion?.Mensaje</div>
+                <small>@n.Notificacion?.FechaCreacion.ToString("g")</small>
+            </li>
+        }
+    </ul>
+}
+else
+{
+    <p>No tienes notificaciones no leídas.</p>
+}
+
+@code {
+    private List<NotificacionUsuario> notificaciones = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var userId = authState.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        if (userId == null) return;
+
+        await using var db = await DbContextFactory.CreateDbContextAsync();
+        notificaciones = await db.NotificacionUsuarios
+            .Include(nu => nu.Notificacion)
+            .Where(nu => nu.UsuarioId == userId && !nu.Visto)
+            .OrderByDescending(nu => nu.Notificacion!.FechaCreacion)
+            .ToListAsync();
+    }
+
+    private async Task MarcarComoVisto(int notificacionUsuarioId)
+    {
+        await using var db = await DbContextFactory.CreateDbContextAsync();
+        var nu = await db.NotificacionUsuarios.FindAsync(notificacionUsuarioId);
+        if (nu != null && !nu.Visto)
+        {
+            nu.Visto = true;
+            nu.FechaVisto = DateTime.Now;
+            await db.SaveChangesAsync();
+            await OnInitializedAsync();
+        }
+    }
+}

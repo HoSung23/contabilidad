@@ -1,0 +1,70 @@
+﻿@rendermode InteractiveServer
+
+@using BlazorApp1.Data
+@using Microsoft.AspNetCore.Identity
+@using BlazorApp1.Data.Models
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+
+@inject UserManager<ApplicationUser> usermanager
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject IDbContextFactory<ApplicationDbContext> DbContextFactory
+@inject NavigationManager NavigationManager
+
+
+@if (!string.IsNullOrEmpty(NotificationMessage))
+{
+    <div class="alert alert-info">@NotificationMessage</div>
+}
+
+<button @onclick="AddReporteDiarioModel" class="btn btn-primary">Agregar Reporte Diario</button>
+
+@code {
+    private string? UserName;
+    private string? UserLastName;
+    private string? NotificationMessage;
+
+    private async Task AddReporteDiarioModel()
+    {
+        try
+        {
+            // Obtener el estado de autenticación
+            var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+            var userPrincipal = authState.User;
+
+            if (userPrincipal.Identity?.IsAuthenticated == true)
+            {
+                // Obtener el usuario actual desde UserManager
+                var user = await usermanager.GetUserAsync(userPrincipal);
+                UserName = user?.FirstName ?? "Desconocido";
+                UserLastName = user?.LastName ?? "Desconocido";
+            }
+
+            if (string.IsNullOrEmpty(UserName) || string.IsNullOrEmpty(UserLastName))
+            {
+                NotificationMessage = "No se pudo obtener la información del usuario.";
+                return;
+            }
+
+            // Crear una nueva instancia de ReporteDiarioModel
+            var reporteDiario = new ReporteDiarioModel
+                {
+                    nombre = $"{UserName} {UserLastName}",
+                    Estado = "Nuevo",
+                    fecha = DateTime.Now
+                };
+
+            // Guardar en la base de datos
+            await using var dbContext = DbContextFactory.CreateDbContext();
+            dbContext.ReporteDiarioModels.Add(reporteDiario);
+            await dbContext.SaveChangesAsync();
+
+            NotificationMessage = "Reporte Diario agregado exitosamente.";
+        }
+        catch (Exception ex)
+        {
+            NotificationMessage = $"Error al agregar el reporte diario: {ex.Message}";
+        }
+    }
+}
+

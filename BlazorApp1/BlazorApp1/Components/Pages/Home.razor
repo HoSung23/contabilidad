@@ -1,0 +1,22 @@
+﻿@page "/home"
+
+@using BlazorApp1.Components.Notifications
+@rendermode InteractiveServer
+
+<PageTitle>Home</PageTitle>
+
+<h1>Bienvenido al sistema interno de C.A.S.A.</h1>
+
+<h3>Marco asistencia a las: @guatemalaTime</h3>
+
+<BlazorApp1.Components.Notifications.CentroNotificaciones></BlazorApp1.Components.Notifications.CentroNotificaciones>
+
+@code{
+	TimeZoneInfo GMT6 = TimeZoneInfo.FindSystemTimeZoneById("America/Guatemala");
+	private DateTime guatemalaTime;
+
+	protected override void OnInitialized()
+	{
+		guatemalaTime = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, GMT6);
+	}
+}

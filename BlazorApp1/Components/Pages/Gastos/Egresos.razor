@@ -1,0 +1,233 @@
+﻿@page "/Egresos/Formulario"
+@rendermode InteractiveServer
+
+@using BlazorApp1.Components.Pages.Gastos.GastosForms;
+
+<title>Egresos</title>
+
+<div class="header-container">
+    <div class="logo-container">
+        <img src="/images/logo.png" alt="COMER S.A. Logo" class="logo" />
+    </div>
+    <div class="title-container">
+        <h2>COMER S.A.</h2>
+        <h3>Formulario de Egresos</h3>
+    </div>
+</div>
+
+<EditForm Model="this" class="mt-4">
+    <div class="option-section">
+        <div class="option-section-title"></div>
+        <div class="radio-options">
+            <InputRadioGroup @bind-Value="TipoEgresoOption">
+                <div class="radio-group">
+                    <div class="radio-item">
+                        <InputRadio id="tipoFactura" Value="5" /> <label for="tipoFactura">FACTURA</label>
+                    </div>
+                    <div class="radio-item">
+                        <InputRadio id="tipoPrestamo" Value="6" /> <label for="tipoPrestamo">PRESTAMO</label>
+                    </div>
+                    <div class="radio-item">
+                        <InputRadio id="tipoOtros" Value="7" /> <label for="tipoOtros">OTROS</label>
+                    </div>
+                    <div class="radio-item">
+                        <InputRadio id="tipoDonacion" Value="8" /> <label for="tipoDonacion">DONACION</label>
+                    </div>
+                    <div class="radio-item">
+                        <InputRadio id="tipoDescuento" Value="9" /> <label for="tipoDescuento">DESCUENTO</label>
+                    </div>
+                </div>
+            </InputRadioGroup>
+        </div>
+    </div>
+
+    <div class="option-section">
+        <div class="option-section-title"></div>
+        <div class="radio-options">
+            <InputRadioGroup @bind-Value="MetodoPagoOption">
+                <div class="radio-group">
+                    <div class="radio-item">
+                        <InputRadio id="metodoEfectivo" Value="1" /> <label for="metodoEfectivo">EFECTIVO</label>
+                    </div>
+                    <div class="radio-item">
+                        <InputRadio id="metodoCheque" Value="2" /> <label for="metodoCheque">CHEQUE</label>
+                    </div>
+                    <div class="radio-item">
+                        <InputRadio id="metodoDeposito" Value="3" /> <label for="metodoDeposito">DEPOSITO</label>
+                    </div>
+                    <div class="radio-item">
+                        <InputRadio id="metodoTransferencia" Value="4" /> <label for="metodoTransferencia">TRANSFERENCIA</label>
+                    </div>
+                </div>
+            </InputRadioGroup>
+        </div>
+    </div>
+</EditForm>
+
+<div class="form-container">
+    @if (!FormularioSeleccionado)
+    {
+        <div class="empty-selection">
+            <p>Seleccione un método de pago para continuar.</p>
+        </div>
+    }
+    else
+    {
+        @RenderFormulario()
+    }
+</div>
+
+<style>
+    .header-container {
+        display: flex;
+        align-items: center;
+        margin-bottom: 20px;
+    }
+    
+    .logo-container {
+        flex: 0 0 auto;
+    }
+    
+    .logo {
+        height: 80px;
+        margin-right: 20px;
+    }
+    
+    .title-container {
+        flex: 1;
+        text-align: center;
+    }
+    
+    .option-section {
+        margin-bottom: 20px;
+        text-align: center;
+    }
+    
+    .option-section-title {
+        font-weight: 600;
+        margin-bottom: 10px;
+    }
+    
+    .radio-options {
+        display: flex;
+        justify-content: center;
+    }
+    
+    .radio-group {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+    }
+    
+    .radio-item {
+        display: flex;
+        align-items: center;
+        margin: 0 10px;
+        padding: 5px 10px;
+    }
+    
+    .radio-item label {
+        margin-left: 5px;
+        cursor: pointer;
+    }
+    
+    /* Eliminar cuadro verde alrededor de los radio buttons */
+    ::deep input[type="radio"] {
+        outline: none !important;
+        box-shadow: none !important;
+        border-color: #ced4da !important;
+    }
+    
+    ::deep input[type="radio"]:focus {
+        outline: none !important;
+        box-shadow: none !important;
+        border-color: #ced4da !important;
+    }
+    
+    ::deep input[type="radio"]:checked {
+        background-color: #0d6efd;
+        border-color: #0d6efd !important;
+        box-shadow: none !important;
+    }
+    
+    .form-container {
+        margin-top: 30px;
+    }
+    
+    .empty-selection {
+        text-align: center;
+        padding: 20px;
+        background-color: #f8f9fa;
+        border-radius: 5px;
+    }
+    
+    .placeholder-form {
+        padding: 20px;
+        border: 1px solid #dee2e6;
+        border-radius: 5px;
+        background-color: #f8f9fa;
+        text-align: center;
+    }
+</style>
+
+@code {
+    private int MetodoPagoOption { get; set; } = 0;
+    private int TipoEgresoOption { get; set; } = 0;
+
+    private bool FormularioSeleccionado => MetodoPagoOption > 0 || TipoEgresoOption > 0;
+
+    private RenderFragment RenderFormulario()
+    {
+        return builder =>
+        {
+            // Priorizar el método de pago si está seleccionado
+            if (MetodoPagoOption > 0)
+            {
+                switch (MetodoPagoOption)
+                {
+                    case 1:
+                        builder.OpenComponent<EgresoEfectivo>(0);
+                        builder.CloseComponent();
+                        break;
+                    case 2:
+                        builder.OpenComponent<EgresoCheque>(0);
+                        builder.CloseComponent();
+                        break;
+                    case 3:
+                        builder.OpenComponent<EgresoDeposito>(0);
+                        builder.CloseComponent();
+                        break;
+                    case 4:
+                        builder.OpenComponent<EgresoTransferencia>(0);
+                        builder.CloseComponent();
+                        break;
+                }
+            }
+            // Si no hay método de pago seleccionado pero sí tipo de egreso
+            else if (TipoEgresoOption > 0)
+            {
+                switch (TipoEgresoOption)
+                {
+                    case 5:
+                        // Reemplazado temporalmente hasta crear el componente EgresoFactura
+                        builder.AddMarkupContent(0, "<div class='alert alert-info'>El formulario para FACTURA está en desarrollo.</div>");
+                        break;
+                    case 6:
+                        // Reemplazado temporalmente hasta crear el componente EgresoPrestamo
+                        builder.AddMarkupContent(0, "<div class='alert alert-info'>El formulario para PRESTAMO está en desarrollo.</div>");
+                        break;
+                    case 7:
+                        // Reemplazado temporalmente hasta crear el componente EgresoOtros
+                        builder.AddMarkupContent(0, "<div class='alert alert-info'>El formulario para OTROS está en desarrollo.</div>");
+                        break;
+                    case 8:
+                        builder.AddMarkupContent(0, "<div class='alert alert-info'>El formulario para DONACION está en desarrollo.</div>");
+                        break;
+                    case 9:
+                        builder.AddMarkupContent(0, "<div class='alert alert-info'>El formulario para DESCUENTO está en desarrollo.</div>");
+                        break;
+                }
+            }
+        };
+    }
+}

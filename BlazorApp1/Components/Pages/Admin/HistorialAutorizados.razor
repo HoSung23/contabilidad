@@ -1,0 +1,106 @@
+@page "/historial-autorizados"
+@using BlazorApp1.Data.Models
+@using Microsoft.EntityFrameworkCore
+@using Microsoft.AspNetCore.Components.Authorization
+@using BlazorApp1.Data
+
+@inject IDbContextFactory<ApplicationDbContext> DbContextFactory
+
+<h3>Historial de Ingresos y Egresos Autorizados</h3>
+
+@if (isLoading)
+{
+    <p>Cargando...</p>
+}
+else if (autorizados.Any())
+{
+    <table class="table table-bordered">
+        <thead>
+            <tr>
+                <th>Tipo</th>
+                <th>Fecha</th>
+                <th>Concepto</th>
+                <th>Nombre</th>
+                <th>Destinatario</th>
+                <th>Valor (Q)</th>
+                <th>Recibido por</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var mov in autorizados)
+            {
+                <tr>
+                    <td>@mov.Tipo</td>
+                    <td>@mov.FechaRegistro.ToString("dd/MM/yyyy")</td>
+                    <td>@mov.Concepto</td>
+                    <td>@mov.Nombre</td>
+                    <td>@mov.Destinatario</td>
+                    <td>@mov.Valor.ToString("N2")</td>
+                    <td>@mov.Recibido</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+else
+{
+    <p>No hay movimientos autorizados.</p>
+}
+
+@code {
+    private List<MovimientoPendiente> autorizados = new();
+    private bool isLoading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        isLoading = true;
+        autorizados.Clear();
+
+        await using var dbContext = await DbContextFactory.CreateDbContextAsync();
+
+        var ingresos = await dbContext.Ingresos
+            .Where(i => i.ConfirmadoAdmin1)
+            .Select(i => new MovimientoPendiente
+            {
+                Id = i.Id,
+                Tipo = "Ingreso",
+                FechaRegistro = i.FechaRegistro,
+                Concepto = i.Concepto,
+                Nombre = i.Nombre,
+                Valor = i.Valor,
+                Recibido = i.Recibido,
+                Destinatario = ""
+            }).ToListAsync();
+
+        var egresos = await dbContext.Egresos
+            .Where(e => e.ConfirmadoAdmin1)
+            .Select(e => new MovimientoPendiente
+            {
+                Id = e.Id,
+                Tipo = "Egreso",
+                FechaRegistro = e.FechaRegistro,
+                Concepto = e.Concepto,
+                Nombre = e.Nombre,
+                Valor = e.Valor,
+                Recibido = e.Recibido,
+                Destinatario = e.Destinatario
+            }).ToListAsync();
+
+        autorizados.AddRange(ingresos);
+        autorizados.AddRange(egresos);
+
+        isLoading = false;
+    }
+
+    private class MovimientoPendiente
+    {
+        public int Id { get; set; }
+        public string Tipo { get; set; } = "";
+        public DateTime FechaRegistro { get; set; }
+        public string Concepto { get; set; } = "";
+        public string Nombre { get; set; } = "";
+        public decimal Valor { get; set; }
+        public string Recibido { get; set; } = "";
+        public string Destinatario { get; set; } = "";
+    }
+}

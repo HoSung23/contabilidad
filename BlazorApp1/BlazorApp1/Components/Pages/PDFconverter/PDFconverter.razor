@@ -1,0 +1,71 @@
+﻿@page "/PDFconverter"
+@inject HttpClient Http
+
+@rendermode InteractiveServer
+
+<h3>Convertir PDF a Excel</h3>
+
+<InputFile OnChange="OnInputFileChange" accept=".pdf" />
+
+@if (isLoading)
+{
+    <p>Convirtiendo archivo...</p>
+}
+@if (!string.IsNullOrEmpty(downloadUrl))
+{
+    <a href="@downloadUrl" download="archivo.xlsx" style="color: blue">Descargar Excel</a>
+}
+@if (!string.IsNullOrEmpty(errorMessage))
+{
+    <p style="color:red">@errorMessage</p>
+}
+
+@code {
+    IBrowserFile? selectedFile;
+    bool isLoading = false;
+    string? downloadUrl;
+    string? errorMessage;
+
+    async Task OnInputFileChange(InputFileChangeEventArgs e)
+    {
+        selectedFile = e.File;
+        isLoading = true;
+        downloadUrl = null;
+        errorMessage = null;
+
+        try
+        {
+            using var content = new MultipartFormDataContent();
+            var fileContent = new StreamContent(selectedFile.OpenReadStream(maxAllowedSize: 10 * 1024 * 1024));
+            fileContent.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(selectedFile.ContentType);
+            content.Add(fileContent, "file", selectedFile.Name);
+
+            var response = await Http.PostAsync("/api/pdfconverter", content);
+
+            if (response.IsSuccessStatusCode)
+            {
+                var buffer = await response.Content.ReadAsByteArrayAsync();
+                if (buffer.Length > 0)
+                {
+                    downloadUrl = $"data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,{Convert.ToBase64String(buffer)}";
+                }
+                else
+                {
+                    errorMessage = "El archivo convertido está vacío.";
+                }
+            }
+            else
+            {
+                errorMessage = $"Error al convertir el archivo: {response.ReasonPhrase}";
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+}

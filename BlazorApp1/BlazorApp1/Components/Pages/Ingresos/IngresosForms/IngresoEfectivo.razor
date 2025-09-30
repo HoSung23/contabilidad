@@ -1,0 +1,621 @@
+﻿@using BlazorApp1.Data.Models
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Identity
+@using BlazorApp1.Data
+@using Microsoft.EntityFrameworkCore
+@using Microsoft.AspNetCore.Components.Forms
+
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject IDbContextFactory<ApplicationDbContext> DbContextFactory
+@inject UserManager<ApplicationUser> UserManager
+@rendermode InteractiveServer
+
+<style>
+    .ingreso-doc-container {
+        max-width: 900px;
+        margin: 0 auto;
+        background: #fff;
+        padding: 2rem 2.5rem 1.5rem 2.5rem;
+        box-shadow: 0 2px 12px #0001;
+        font-family: 'Segoe UI', Arial, sans-serif;
+        position: relative;
+    }
+
+    .ingreso-id {
+        position: absolute;
+        top: 10px;
+        right: 15px;
+        color: #ff0000;
+        font-weight: bold;
+        font-size: 1.2rem;
+    }
+
+    .ingreso-doc-table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-bottom: 1.2rem;
+        border: 1px solid #000;
+    }
+
+    .ingreso-doc-table td, .ingreso-doc-table th {
+        border: 1px solid #000;
+        padding: 0.5rem;
+        font-size: 1rem;
+    }
+
+    .ingreso-doc-section {
+        font-weight: bold;
+        background-color: #f0f0f0;
+    }
+
+    .header-cell {
+        width: auto;
+        white-space: nowrap;
+        border: 1px solid #000;
+    }
+
+    .form-row {
+        display: flex;
+        margin-bottom: 0.5rem;
+    }
+
+    .form-label {
+        width: 150px;
+        font-weight: bold;
+        padding-top: 0.375rem;
+    }
+
+    .form-field {
+        flex: 1;
+    }
+    
+    .amount-in-words {
+        font-style: italic;
+        color: #555;
+        font-size: 0.9rem;
+        margin-top: 0.25rem;
+    }
+
+    /* Add this new class to your existing styles */
+    .no-border-cell {
+        border: none !important;
+    }
+
+    .concepto-textarea {
+        min-height: 70px;       /* Height for approximately 2-3 lines */
+        resize: vertical;       /* Allow vertical resizing only */
+        overflow-wrap: break-word;
+        word-wrap: break-word;
+        white-space: pre-wrap;  /* Preserves whitespace and allows line breaks */
+    }
+</style>
+
+<div class="ingreso-doc-container mt-4">
+    <!-- ID en esquina superior derecha -->
+    <div class="ingreso-id">ID: @(ingreso.Id > 0 ? ingreso.Id.ToString() : "Nuevo")</div>
+
+    <EditForm Model="@ingreso" OnValidSubmit="HandleValidSubmit" FormName="formIngreso">
+        <DataAnnotationsValidator />
+        <ValidationSummary />
+
+        <!-- Fecha y Recibido -->
+        <table class="ingreso-doc-table">
+            <tr>
+                <td style="width: 15%;">Fecha:</td>
+                <td style="width: 35%;">
+                    <input type="date" @bind="ingreso.FechaRegistro" class="form-control form-control-sm" />
+                </td>
+                <td style="width: 15%;">Recibido:</td>
+                <td style="width: 35%;">
+                    <InputText @bind-Value="ingreso.Usuario" class="form-control form-control-sm" readonly />
+                </td>
+            </tr>
+        </table>
+
+        <!-- Cliente -->
+        <table class="ingreso-doc-table">
+            <tr>
+                <td style="width: 15%;">Cliente:</td>
+                <td style="width: 85%;">
+                    <InputSelect @bind-Value="ingreso.Cliente" class="form-control form-control-sm">
+                        <option value="">-- Seleccione un cliente --</option>
+                        @foreach (var cliente in clientes)
+                        {
+                            <option value="@cliente">@cliente</option>
+                        }
+                    </InputSelect>
+                </td>
+            </tr>
+        </table>
+
+        <!-- Concepto -->
+        <table class="ingreso-doc-table">
+            <tr>
+                <td>Concepto</td>
+                <td>
+                    <InputTextArea @bind-Value="ingreso.Concepto" class="form-control form-control-sm concepto-textarea" />
+                </td>
+            </tr>
+        </table>
+
+        <!-- EFECTIVO -->
+        <table class="ingreso-doc-table">
+            <tr>
+                <td class="ingreso-doc-section header-cell">Efectivo</td>
+                <td class="no-border-cell"></td>
+            </tr>
+            <tr>
+                <td>Fecha</td>
+                <td>
+                    <input type="date" @bind="ingreso.FechaRecibido" class="form-control form-control-sm" />
+                </td>
+            </tr>
+            <tr>
+                <td>Nombre</td>
+                <td>
+                    <InputText @bind-Value="ingreso.Cliente" class="form-control form-control-sm" />
+                </td>
+            </tr>
+            <tr>
+                <td>Valor Q</td>
+                <td>
+                    <div>
+                        <InputNumber @bind-Value="ingreso.MontoEfectivo" @oninput="OnMontoEfectivoChanged" class="form-control form-control-sm" />
+                        <div class="amount-in-words">@montoEfectivoEnLetras</div>
+                    </div>
+                </td>
+            </tr>
+        </table>
+
+        <!-- Dato depósito -->
+        <table class="ingreso-doc-table">
+            <tr class="ingreso-doc-section">
+                <td colspan="4" style="width: auto;">Dato Depósito</td>
+            </tr>
+            <tr>
+                <td>Fecha</td>
+                <td colspan="3">
+                    <input type="date" @bind="ingreso.FechaDeposito" class="form-control form-control-sm" />
+                </td>
+            </tr>
+            <tr>
+                <td>Banco</td>
+                <td>
+                    <select @bind="selectedBancoId" @bind:after="OnBancoSelectedChanged" class="form-control form-control-sm">
+                        <option value="0">-- Seleccione un banco --</option>
+                        @foreach (var banco in bancos)
+                        {
+                            <option value="@banco.Id">@banco.BancoNombre</option>
+                        }
+                    </select>
+                </td>
+                <td>Monto Q</td>
+                <td>
+                    <div>
+                        <InputNumber @bind-Value="ingreso.MontoDepositoEfectivo" @oninput="OnMontoDepositoChanged" class="form-control form-control-sm" />
+                        <div class="amount-in-words">@montoDepositoEnLetras</div>
+                    </div>
+                </td>
+            </tr>
+            <tr>
+                <td># Cuenta</td>
+                <td>
+                    <InputText @bind-Value="ingreso.NumeroCuenta" class="form-control form-control-sm" readonly />
+                </td>
+                <td>Boleta No.</td>
+                <td>
+                    <InputText @bind-Value="ingreso.NumeroBoletaEfectivo" class="form-control form-control-sm" />
+                </td>
+            </tr>
+            <tr>
+                <td>Nombre</td>
+                <td colspan="3">
+                    <InputText @bind-Value="ingreso.EmpresaQueRecibioDinero" class="form-control form-control-sm" readonly />
+                </td>
+            </tr>
+        </table>
+
+        <!-- Comprobantes -->
+        <table class="ingreso-doc-table">
+            <tr>
+                <td>Boleta Depósito PDF</td>
+                <td>
+                    <div style="display: flex; align-items: center; gap: 1rem;">
+                        <InputFile OnChange="HandleBoletaDepositoSelected" accept=".pdf" class="form-control form-control-sm" />
+                        @if (!string.IsNullOrEmpty(BoletaFileName))
+                        {
+                            <div class="d-flex align-items-center">
+                                <span class="text-success me-2"></span>
+                                <i class="text-success" style="font-size: 1.2rem;">✓</i>
+                            </div>
+                        }
+                    </div>
+                </td>
+            </tr>
+            <tr>
+                <td>Factura PDF</td>
+                <td>
+                    <div style="display: flex; align-items: center; gap: 1rem;">
+                        <InputFile OnChange="HandleFacturaPdfSelected" accept=".pdf" class="form-control form-control-sm" />
+                        @if (!string.IsNullOrEmpty(FacturaFileName))
+                        {
+                            <div class="d-flex align-items-center">
+                                <span class="text-success me-2"></span>
+                                <i class="text-success" style="font-size: 1.2rem;">✓</i>
+                            </div>
+                        }
+                    </div>
+                </td>
+            </tr>
+            <tr>
+                <td>Retención ISR PDF</td>
+                <td>
+                    <div style="display: flex; align-items: center; gap: 1rem;">
+                        <InputFile OnChange="HandleRetencionIsrSelected" accept=".pdf" class="form-control form-control-sm" />
+                        @if (!string.IsNullOrEmpty(RetencionFileName))
+                        {
+                            <div class="d-flex align-items-center">
+                                <span class="text-success me-2"></span>
+                                <i class="text-success" style="font-size: 1.2rem;">✓</i>
+                            </div>
+                        }
+                    </div>
+                </td>
+            </tr>
+        </table>
+
+        <!-- Botón -->
+        <div class="text-center mt-3">
+            <button type="submit" class="btn btn-primary">Reportar</button>
+        </div>
+    </EditForm>
+
+    @if (!string.IsNullOrEmpty(NotificationMessage))
+    {
+        <div class="alert alert-@NotificationType mt-3 text-center">@NotificationMessage</div>
+    }
+</div>
+
+@code {
+    private IngresoN ingreso = new()
+    {
+        FechaRegistro = DateTime.Now,
+        FechaDeposito = DateTime.Today,
+        FechaRecibido = DateTime.Today,
+        Usuario = string.Empty,
+        Cliente = string.Empty,
+        Concepto = string.Empty,
+        NumeroCuenta = string.Empty,
+        BancoEfectivo = string.Empty,
+        NumeroBoletaEfectivo = string.Empty
+    };
+
+    private string? NotificationMessage;
+    private string NotificationType = "success";
+    private string? BoletaFileName;
+    private string? FacturaFileName;
+    private string? RetencionFileName;
+    
+    // Variable para controlar la selección del banco por ID
+    private int selectedBancoId = 0;
+    
+    // Texto para mostrar los montos en letras
+    private string montoEfectivoEnLetras = string.Empty;
+    private string montoDepositoEnLetras = string.Empty;
+    
+    // Lista de clientes para el ComboBox
+    private List<string> clientes = new List<string>();
+    // Lista de bancos para el ComboBox
+    private List<Banco> bancos = new List<Banco>();
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            // Cargar usuario actual
+            var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+            var user = authState.User;
+
+            if (user.Identity?.IsAuthenticated == true)
+            {
+                var appUser = await UserManager.GetUserAsync(user);
+                ingreso.Usuario = $"{appUser?.FirstName} {appUser?.LastName}".Trim();
+            }
+            else
+            {
+                ingreso.Usuario = "Desconocido";
+            }
+
+            // Cargar datos desde la base de datos
+            await using var dbContext = await DbContextFactory.CreateDbContextAsync();
+            
+            // Cargar clientes
+            clientes = await dbContext.Clientes
+                .OrderBy(c => c.Nombre)
+                .Select(c => c.Nombre)
+                .ToListAsync();
+                
+            // Cargar bancos
+            bancos = await dbContext.Bancos
+                .Select(b => new Banco 
+                { 
+                    Id = b.Id,
+                    BancoNombre = b.BancoNombre,
+                    NumeroCuenta = b.NumeroCuenta,
+                    Empresa = b.Empresa 
+                })
+                .OrderBy(b => b.BancoNombre)
+                .ToListAsync();
+                
+            // Inicializar los textos de montos en letras
+            UpdateMontoEfectivoEnLetras();
+            UpdateMontoDepositoEnLetras();
+        }
+        catch (Exception ex)
+        {
+            NotificationMessage = $"Error al inicializar: {ex.Message}";
+            NotificationType = "danger";
+        }
+    }
+    
+    private void OnMontoEfectivoChanged(ChangeEventArgs e)
+    {
+        UpdateMontoEfectivoEnLetras();
+    }
+    
+    private void OnMontoDepositoChanged(ChangeEventArgs e)
+    {
+        UpdateMontoDepositoEnLetras();
+    }
+    
+    private void UpdateMontoEfectivoEnLetras()
+    {
+        if (ingreso.MontoEfectivo.HasValue && ingreso.MontoEfectivo.Value > 0)
+        {
+            montoEfectivoEnLetras = ConvertirNumeroALetras(ingreso.MontoEfectivo.Value);
+        }
+        else
+        {
+            montoEfectivoEnLetras = string.Empty;
+        }
+    }
+    
+    private void UpdateMontoDepositoEnLetras()
+    {
+        if (ingreso.MontoDepositoEfectivo.HasValue && ingreso.MontoDepositoEfectivo.Value > 0)
+        {
+            montoDepositoEnLetras = ConvertirNumeroALetras(ingreso.MontoDepositoEfectivo.Value);
+        }
+        else
+        {
+            montoDepositoEnLetras = string.Empty;
+        }
+    }
+    
+    private string ConvertirNumeroALetras(decimal numero)
+    {
+        string entero = Math.Floor(numero).ToString();
+        string centavos = Math.Round((numero - Math.Floor(numero)) * 100).ToString("00");
+        
+        string resultado = NumeroALetras(Convert.ToDouble(entero)) + " quetzales con " + centavos + "/100";
+        return resultado;
+    }
+    
+    private string NumeroALetras(double value)
+    {
+        string[] UNIDADES = { "", "uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve" };
+        string[] DECENAS_ESPECIALES = { "diez", "once", "doce", "trece", "catorce", "quince", "dieciséis", "diecisiete", "dieciocho", "diecinueve" };
+        string[] DECENAS = { "", "diez", "veinte", "treinta", "cuarenta", "cincuenta", "sesenta", "setenta", "ochenta", "noventa" };
+        string[] CENTENAS = { "", "ciento", "doscientos", "trescientos", "cuatrocientos", "quinientos", "seiscientos", "setecientos", "ochocientos", "novecientos" };
+
+        string Convertir(long number)
+        {
+            string output = "";
+
+            if (number < 0)
+                return "menos " + Convertir(Math.Abs(number));
+            
+            if (number == 0)
+                return "cero";
+                
+            if (number < 10)
+                output = UNIDADES[number];
+            else if (number < 20)
+                output = DECENAS_ESPECIALES[number - 10];
+            else if (number < 30)
+                output = number == 20 ? "veinte" : "veinti" + UNIDADES[number - 20];
+            else if (number < 100)
+            {
+                output = DECENAS[number / 10];
+                if ((number % 10) > 0)
+                    output += " y " + UNIDADES[number % 10];
+            }
+            else if (number < 1000)
+            {
+                if (number == 100)
+                    output = "cien";
+                else
+                {
+                    output = CENTENAS[number / 100];
+                    if ((number % 100) > 0)
+                        output += " " + Convertir(number % 100);
+                }
+            }
+            else if (number < 2000)
+            {
+                output = "mil";
+                if ((number % 1000) > 0)
+                    output += " " + Convertir(number % 1000);
+            }
+            else if (number < 1000000)
+            {
+                output = Convertir(number / 1000) + " mil";
+                if ((number % 1000) > 0)
+                    output += " " + Convertir(number % 1000);
+            }
+            else if (number < 2000000)
+            {
+                output = "un millón";
+                if ((number % 1000000) > 0)
+                    output += " " + Convertir(number % 1000000);
+            }
+            else
+            {
+                output = Convertir(number / 1000000) + " millones";
+                if ((number % 1000000) > 0)
+                    output += " " + Convertir(number % 1000000);
+            }
+
+            return output;
+        }
+
+        return Convertir((long)value);
+    }
+    
+    private void OnBancoSelectedChanged()
+    {
+        if (selectedBancoId > 0)
+        {
+            var bancoSeleccionado = bancos.FirstOrDefault(b => b.Id == selectedBancoId);
+            if (bancoSeleccionado != null)
+            {
+                // Guardar los datos en el modelo
+                ingreso.BancoEfectivo = bancoSeleccionado.BancoNombre;
+                ingreso.NumeroCuenta = bancoSeleccionado.NumeroCuenta.ToString();
+                ingreso.EmpresaQueRecibioDinero = bancoSeleccionado.Empresa;
+            }
+        }
+        else
+        {
+            // Limpiar los campos
+            ingreso.BancoEfectivo = string.Empty;
+            ingreso.NumeroCuenta = string.Empty;
+            ingreso.EmpresaQueRecibioDinero = string.Empty;
+        }
+    }
+    
+    private async Task HandleBoletaDepositoSelected(InputFileChangeEventArgs e)
+    {
+        try
+        {
+            await HandleFileUpload(e, (data) => ingreso.BoletaDepositoPdf = data, (name) => BoletaFileName = name);
+        }
+        catch (Exception ex)
+        {
+            NotificationMessage = $"Error al cargar la boleta: {ex.Message}";
+            NotificationType = "danger";
+        }
+    }
+
+    private async Task HandleFacturaPdfSelected(InputFileChangeEventArgs e)
+    {
+        try
+        {
+            await HandleFileUpload(e, (data) => ingreso.FacturaPdfEfectivo = data, (name) => FacturaFileName = name);
+        }
+        catch (Exception ex)
+        {
+            NotificationMessage = $"Error al cargar la factura: {ex.Message}";
+            NotificationType = "danger";
+        }
+    }
+
+    private async Task HandleRetencionIsrSelected(InputFileChangeEventArgs e)
+    {
+        try
+        {
+            await HandleFileUpload(e, (data) => ingreso.RetencionIsrPdfEfectivo = data, (name) => RetencionFileName = name);
+        }
+        catch (Exception ex)
+        {
+            NotificationMessage = $"Error al cargar la retención: {ex.Message}";
+            NotificationType = "danger";
+        }
+    }
+
+    private async Task HandleFileUpload(InputFileChangeEventArgs e, Action<byte[]> setData, Action<string> setFileName)
+    {
+        var file = e.File;
+        if (file != null && file.ContentType == "application/pdf")
+        {
+            using var stream = file.OpenReadStream(maxAllowedSize: 10 * 1024 * 1024);
+            using var ms = new MemoryStream();
+            await stream.CopyToAsync(ms);
+            setData(ms.ToArray());
+            setFileName(file.Name);
+            NotificationMessage = null; // Limpiar mensaje de notificación
+            NotificationType = "success";
+        }
+        else
+        {
+            setData(Array.Empty<byte>()); // Siempre se llama a Action<byte[]>
+            setFileName(string.Empty);    // Siempre se llama a Action<string>
+            NotificationMessage = "Por favor, seleccione un archivo PDF válido.";
+            NotificationType = "warning";
+        }
+    }
+
+    private async Task HandleValidSubmit()
+    {
+        try
+        {
+            await using var dbContext = await DbContextFactory.CreateDbContextAsync();
+
+            // Actualiza saldo usando el monto del depósito (si es nulo, usa 0)
+            var ultimoSaldo = await dbContext.SaldoEmpresas
+                .OrderByDescending(s => s.FechaRegistro)
+                .Select(s => s.SaldoResultante)
+                .FirstOrDefaultAsync();
+
+            var monto = ingreso.MontoDepositoEfectivo ?? 0m;
+            var nuevoSaldo = ultimoSaldo + monto;
+
+            var saldo = new SaldoEmpresa
+            {
+                FechaRegistro = ingreso.FechaRegistro,
+                TipoMovimiento = "Ingreso",
+                Concepto = ingreso.Concepto,
+                Monto = monto,
+                SaldoResultante = nuevoSaldo,
+                Usuario = ingreso.Usuario
+            };
+            dbContext.SaldoEmpresas.Add(saldo);
+
+            // Guardar el IngresoN usando el DbSet específico
+            dbContext.IngresosN.Add(ingreso);
+
+            await dbContext.SaveChangesAsync();
+
+            NotificationMessage = "Ingreso en efectivo registrado exitosamente.";
+            NotificationType = "success";
+            var usuarioActual = ingreso.Usuario;
+
+            // Resetear el formulario para un nuevo ingreso
+            ingreso = new IngresoN
+            {
+                FechaRegistro = DateTime.Now,
+                FechaDeposito = DateTime.Today,
+                FechaRecibido = DateTime.Today,
+                Usuario = usuarioActual,
+                Cliente = string.Empty,
+                Concepto = string.Empty,
+                NumeroCuenta = string.Empty,
+                BancoEfectivo = string.Empty,
+                NumeroBoletaEfectivo = string.Empty
+            };
+            selectedBancoId = 0; // Resetear el banco seleccionado
+            BoletaFileName = null;
+            FacturaFileName = null;
+            RetencionFileName = null;
+            
+            // Limpiar textos de montos en letras
+            montoEfectivoEnLetras = string.Empty;
+            montoDepositoEnLetras = string.Empty;
+        }
+        catch (Exception ex)
+        {
+            NotificationMessage = $"Error al registrar: {ex.Message}";
+            NotificationType = "danger";
+        }
+    }
+}

@@ -1,0 +1,240 @@
+@page "/autorizar-movimientos"
+@using BlazorApp1.Data.Models
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Identity
+@using BlazorApp1.Data
+@using Microsoft.EntityFrameworkCore
+
+@inject IDbContextFactory<ApplicationDbContext> DbContextFactory
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject UserManager<ApplicationUser> UserManager
+
+<h3>Autorizar Ingresos y Egresos</h3>
+
+<div class="saldo-total-box">
+    Saldo total: Q @saldoTotal.ToString("N2")
+</div>
+
+<div class="mb-3 row">
+    <div class="col-md-2">
+        <label>Tipo:</label>
+        <select class="form-control" @bind="filtroTipo">
+            <option value="">Todos</option>
+            <option value="Ingreso">Ingreso</option>
+            <option value="Egreso">Egreso</option>
+        </select>
+    </div>
+    <div class="col-md-2">
+        <label>Desde:</label>
+        <InputDate @bind-Value="filtroDesde" class="form-control" />
+    </div>
+    <div class="col-md-2">
+        <label>Hasta:</label>
+        <InputDate @bind-Value="filtroHasta" class="form-control" />
+    </div>
+    <div class="col-md-3">
+        <label>Buscar (concepto/nombre):</label>
+        <InputText @bind-Value="filtroTexto" class="form-control" placeholder="Buscar..." />
+    </div>
+    <div class="col-md-3 d-flex align-items-end">
+        <button class="btn btn-primary" @onclick="Filtrar">Filtrar</button>
+        <button class="btn btn-secondary ms-2" @onclick="LimpiarFiltros">Limpiar</button>
+    </div>
+</div>
+
+@if (isLoading)
+{
+    <p>Cargando...</p>
+}
+else if (pendientesFiltrados.Any())
+{
+    <table class="table table-bordered">
+        <thead>
+            <tr>
+                <th>Tipo</th>
+                <th>Fecha</th>
+                <th>Concepto</th>
+                <th>Nombre</th>
+                <th>Valor (Q)</th>
+                <th>Recibido por</th>
+                <th>Destinatario</th>
+                <th>Acciones</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var mov in pendientesFiltrados)
+            {
+                <tr class="@(mov.Tipo == "Ingreso" ? "ingreso-row" : "egreso-row")">
+                    <td>@mov.Tipo</td>
+                    <td>@mov.FechaRegistro.ToString("dd/MM/yyyy")</td>
+                    <td>@mov.Concepto</td>
+                    <td>@mov.Nombre</td>
+                    <td>@mov.Valor.ToString("N2")</td>
+                    <td>@mov.Recibido</td>
+                    <td>@mov.Destinatario</td>
+                    <td>
+                        <button class="btn btn-success btn-sm" @onclick="() => AutorizarMovimiento(mov)">Autorizar</button>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+else
+{
+    <p>No hay movimientos pendientes de autorización.</p>
+}
+
+@if (!string.IsNullOrEmpty(NotificationMessage))
+{
+    <div class="alert alert-success mt-2">@NotificationMessage</div>
+}
+
+<style>
+.ingreso-row { background-color: #d4f8e8; }
+.egreso-row { background-color: #ffe0e0; }
+.saldo-total-box {
+    float: right;
+    margin-bottom: 1rem;
+    font-size: 1.2rem;
+    background: #f8f9fa;
+    border-radius: 8px;
+    padding: 0.5rem 1.5rem;
+    border: 1px solid #cfcfcf;
+    font-weight: bold;
+}
+</style>
+
+@code {
+    private List<MovimientoPendiente> pendientes = new();
+    private List<MovimientoPendiente> pendientesFiltrados = new();
+    private bool isLoading = true;
+    private string? NotificationMessage;
+
+    // Filtros
+    private string filtroTipo = "";
+    private DateTime? filtroDesde;
+    private DateTime? filtroHasta;
+    private string filtroTexto = "";
+
+    private decimal saldoTotal = 0;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CargarPendientes();
+        await CargarSaldoTotal();
+        AplicarFiltros();
+    }
+
+    private async Task CargarPendientes()
+    {
+        isLoading = true;
+        pendientes.Clear();
+
+        await using var dbContext = await DbContextFactory.CreateDbContextAsync();
+
+        // Ingresos pendientes - usando IngresosN en lugar de Ingresos
+        var ingresos = await dbContext.IngresosN
+            .Where(i => i.EstadoIngreso != "Confirmado") // Ajusta este filtro según tus necesidades
+            .Select(i => new MovimientoPendiente
+            {
+                Id = i.Id,
+                Tipo = "Ingreso",
+                FechaRegistro = i.FechaRegistro,
+                Concepto = i.Concepto,
+                Nombre = i.Cliente,
+                Valor = i.MontoEfectivo ?? 0 + i.MontoDepositoEfectivo ?? 0 + i.MontoDepositoTransferencia ?? 0 + i.MontoCheque ?? 0,
+                Recibido = i.Usuario,
+                Destinatario = ""
+            }).ToListAsync();
+
+        pendientes.AddRange(ingresos);
+        
+        // Nota: No se encontró DbSet<Egreso> en tu contexto
+        // Si necesitas manejar egresos, debes agregar ese DbSet a tu ApplicationDbContext
+
+        isLoading = false;
+    }
+
+    private async Task CargarSaldoTotal()
+    {
+        await using var dbContext = await DbContextFactory.CreateDbContextAsync();
+        saldoTotal = await dbContext.SaldoEmpresas
+            .OrderByDescending(s => s.FechaRegistro)
+            .Select(s => s.SaldoResultante)
+            .FirstOrDefaultAsync();
+    }
+
+    private void AplicarFiltros()
+    {
+        IEnumerable<MovimientoPendiente> query = pendientes;
+
+        if (!string.IsNullOrEmpty(filtroTipo))
+            query = query.Where(m => m.Tipo == filtroTipo);
+
+        if (filtroDesde.HasValue)
+            query = query.Where(m => m.FechaRegistro >= filtroDesde.Value);
+
+        if (filtroHasta.HasValue)
+            query = query.Where(m => m.FechaRegistro <= filtroHasta.Value);
+
+        if (!string.IsNullOrWhiteSpace(filtroTexto))
+        {
+            var texto = filtroTexto.Trim().ToLower();
+            query = query.Where(m =>
+                (m.Concepto?.ToLower().Contains(texto) ?? false) ||
+                (m.Nombre?.ToLower().Contains(texto) ?? false));
+        }
+
+        pendientesFiltrados = query
+            .OrderByDescending(m => m.FechaRegistro)
+            .ToList();
+    }
+
+    private void Filtrar()
+    {
+        AplicarFiltros();
+    }
+
+    private void LimpiarFiltros()
+    {
+        filtroTipo = "";
+        filtroDesde = null;
+        filtroHasta = null;
+        filtroTexto = "";
+        AplicarFiltros();
+    }
+
+    private async Task AutorizarMovimiento(MovimientoPendiente mov)
+    {
+        await using var dbContext = await DbContextFactory.CreateDbContextAsync();
+
+        if (mov.Tipo == "Ingreso")
+        {
+            var ingreso = await dbContext.IngresosN.FindAsync(mov.Id);
+            if (ingreso != null)
+            {
+                ingreso.EstadoIngreso = "Confirmado"; // Ajusta esto según tu lógica de negocio
+            }
+        }
+        // Nota: Se omite la parte de Egreso porque no existe en tu contexto actual
+
+        await dbContext.SaveChangesAsync();
+        NotificationMessage = "Movimiento autorizado correctamente.";
+        await CargarPendientes();
+        await CargarSaldoTotal();
+        AplicarFiltros();
+    }
+
+    private class MovimientoPendiente
+    {
+        public int Id { get; set; }
+        public string Tipo { get; set; } = "";
+        public DateTime FechaRegistro { get; set; }
+        public string Concepto { get; set; } = "";
+        public string Nombre { get; set; } = "";
+        public decimal Valor { get; set; }
+        public string Recibido { get; set; } = "";
+        public string Destinatario { get; set; } = "";
+    }
+}

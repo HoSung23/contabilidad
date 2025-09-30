@@ -1,0 +1,97 @@
+﻿@page "/mis-registros"
+
+@rendermode InteractiveServer
+@using BlazorApp1.Data.Models
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using BlazorApp1.Data
+
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject IDbContextFactory<ApplicationDbContext> DbContextFactory
+@inject NavigationManager NavigationManager
+
+<title>Tabla de Registros</title>
+
+<h3 class="align-content-center text-center">Registros Enviados</h3>
+
+<table class="table table-bordered">
+    <thead>
+        <tr>
+            <th>No.</th>
+            <th>Cliente</th>
+            <th>Asunto</th>
+            <th>Describa con más detalle el registro</th>
+            <th>Fecha</th>
+            <th>Estado</th>
+            <th>Nota</th>
+        </tr>
+    </thead>
+    <tbody>
+        @if (UserRegistros.Any())
+        {
+            @foreach (var registro in UserRegistros)
+            {
+                <tr>
+                    <td>@registro.Id</td>
+                    <td>@registro.Cliente</td>
+                    <td>@registro.Asunto</td>
+                    <td>@registro.Descripcion</td>
+                    <td>@registro.Fecha.ToString("dd/MM/yyyy")</td>
+                    <td>@registro.Estado</td>
+                    <td>@registro.Nota</td>
+                    <td>
+                        <!-- Botones de acciones -->
+                        <button @onclick="() => VerDetalle(registro.Id)" class="btn btn-info">Ver</button>
+                    </td>
+                </tr>
+            }
+        }
+        else
+        {
+            <tr>
+                <td colspan="7" class="text-center">No hay registros disponibles</td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+@code {
+    private List<Registros> UserRegistros = new List<Registros>();
+    private string? UserName;
+    private string? UserLastName;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+            var userPrincipal = authState.User;
+
+            if (userPrincipal.Identity?.IsAuthenticated == true)
+            {
+                var currentUser = await DbContextFactory.CreateDbContext().Users
+                    .FirstOrDefaultAsync(u => u.UserName == userPrincipal.Identity.Name);
+
+                UserName = currentUser?.FirstName ?? userPrincipal.Identity.Name;
+                UserLastName = currentUser?.LastName;
+            }
+
+            await using var dbContext = DbContextFactory.CreateDbContext();
+
+            // Filtrar registros por usuario 
+            UserRegistros = await dbContext.Registros
+                .Where(r => r.Nombre == $"{UserName} {UserLastName}")
+                .ToListAsync();
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"Error during initialization: {ex.Message}");
+        }
+    }
+
+    private void VerDetalle(int id)
+    {
+        NavigationManager.NavigateTo($"/registroDetalle/{id}");
+    }
+}
+

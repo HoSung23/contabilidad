@@ -1,0 +1,199 @@
+﻿@page "/ingresos/reporte"
+
+@using BlazorApp1.Data.Models
+@using Microsoft.EntityFrameworkCore
+@using BlazorApp1.Data
+@using System.Text
+
+@rendermode InteractiveServer
+
+@inject IDbContextFactory<ApplicationDbContext> DbContextFactory
+
+<h3 class="mb-4">Reporte de Ingresos y Egresos</h3>
+<p class="mb-2"><strong>Fecha de reporte:</strong> @DateTime.Now.ToString("dd/MM/yyyy")</p>
+
+@if (isLoading)
+{
+    <div>Cargando datos...</div>
+}
+else
+{
+    <div class="mb-3">
+        <label for="cuentaBancoSelect"><strong>Cuenta de banco:</strong></label>
+        <select id="cuentaBancoSelect" class="form-select form-select-sm d-inline-block w-auto ms-2"
+                @bind="CuentaSeleccionada">
+            @foreach (var cuenta in CuentasBanco)
+            {
+                <option value="@cuenta">@cuenta</option>
+            }
+        </select>
+        <button class="btn btn-outline-success btn-sm ms-3" @onclick="DescargarExcel">
+            Descargar Excel
+        </button>
+        <button class="btn btn-outline-danger btn-sm ms-2" @onclick="DescargarPdf">
+            Descargar PDF
+        </button>
+    </div>
+
+    <h5 class="mt-4 mb-2">Cuenta: @CuentaSeleccionada</h5>
+    <table class="table table-bordered table-sm" style="font-size:0.95em;" id="reporte-table">
+        <thead class="table-light">
+            <tr>
+                <th>Fecha</th>
+                <th>Tipo</th>
+                <th>Cliente</th>
+                <th>Descripción</th>
+                <th>Solicitante</th>
+                <th>Tipo Doc</th>
+                <th>Ingreso (Q)</th>
+                <th>Gasto (Q)</th>
+                <th>Saldo (Q)</th>
+            </tr>
+        </thead>
+        <tbody>
+            @{
+                decimal saldo = 0;
+                foreach (var mov in Movimientos.Where(m => m.CuentaBanco == CuentaSeleccionada).OrderBy(m => m.Fecha))
+                {
+                    saldo += mov.Ingreso - mov.Gasto;
+                    <tr>
+                        <td>@mov.Fecha.ToString("dd/MM/yyyy")</td>
+                        <td>@mov.Tipo</td>
+                        <td>@mov.Cliente</td>
+                        <td>@mov.Descripcion</td>
+                        <td>@mov.Solicitante</td>
+                        <td>@mov.TipoDoc</td>
+                        <td class="text-end">@(mov.Ingreso > 0 ? mov.Ingreso.ToString("N2") : "")</td>
+                        <td class="text-end">@(mov.Gasto > 0 ? mov.Gasto.ToString("N2") : "")</td>
+                        <td class="text-end">@saldo.ToString("N2")</td>
+                    </tr>
+                }
+            }
+        </tbody>
+        <tfoot>
+            <tr class="table-secondary">
+                <td colspan="8" class="text-end"><strong>Saldo final en cuenta:</strong></td>
+                <td class="text-end"><strong>@Movimientos.Where(m => m.CuentaBanco == CuentaSeleccionada).Sum(m => m.Ingreso - m.Gasto).ToString("N2")</strong></td>
+            </tr>
+        </tfoot>
+    </table>
+}
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script>
+    window.downloadFile = (fileName, base64Data) => {
+        const link = document.createElement('a');
+        link.download = fileName;
+        link.href = "data:text/csv;base64," + base64Data;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+    };
+
+    window.exportTableToPdf = async function (tableId, fileName) {
+        const table = document.getElementById(tableId);
+        if (!table) {
+            alert("No se encontró la tabla para exportar.");
+            return;
+        }
+        await html2canvas(table).then(function (canvas) {
+            const imgData = canvas.toDataURL('image/png');
+            const pdf = new window.jspdf.jsPDF('l', 'pt', 'a4');
+            const pageWidth = pdf.internal.pageSize.getWidth();
+            pdf.addImage(imgData, 'PNG', 20, 20, pageWidth - 40, 0);
+            pdf.save(fileName);
+        });
+    };
+</script>
+
+@code {
+    private bool isLoading = true;
+
+    private class MovimientoResumen
+    {
+        public DateTime Fecha { get; set; }
+        public string Tipo { get; set; } = "";
+        public string Cliente { get; set; } = "";
+        public string Descripcion { get; set; } = "";
+        public string Solicitante { get; set; } = "";
+        public string TipoDoc { get; set; } = "";
+        public decimal Ingreso { get; set; }
+        public decimal Gasto { get; set; }
+        public string CuentaBanco { get; set; } = "";
+    }
+
+    private List<MovimientoResumen> Movimientos = new();
+    private List<string> CuentasBanco = new();
+    private string CuentaSeleccionada = "";
+    private decimal SaldoTotal = 0;
+
+    protected override async Task OnInitializedAsync()
+    {
+        isLoading = true;
+        await using var db = await DbContextFactory.CreateDbContextAsync();
+
+        var ingresos = await db.Ingresos.AsNoTracking().ToListAsync();
+        var egresos = await db.Egresos.AsNoTracking().ToListAsync();
+
+        Movimientos = ingresos.Select(i => new MovimientoResumen
+        {
+            Fecha = i.FechaRegistro,
+            Tipo = i.TipoIngreso, // <-- Use i.TipoIngreso instead of i.Tipo
+            Cliente = i.Nombre,
+            Descripcion = i.Concepto,
+            Solicitante = i.Recibido,
+            TipoDoc = "Ingreso",
+            Ingreso = i.Valor,
+            Gasto = 0,
+            CuentaBanco = i.Banco ?? "Sin Banco"
+})
+        .Concat(egresos.Select(e => new MovimientoResumen
+        {
+            Fecha = e.FechaRegistro,
+            Tipo = e.TipoEgreso,
+            Cliente = e.Nombre,
+            Descripcion = e.Concepto,
+            Solicitante = e.Recibido,
+            TipoDoc = "Egreso",
+            Ingreso = 0,
+            Gasto = e.Valor,
+            CuentaBanco = e.Banco ?? "Sin Banco"
+        }))
+        .OrderBy(m => m.Fecha)
+        .ToList();
+
+        CuentasBanco = Movimientos.Select(m => m.CuentaBanco).Distinct().OrderBy(c => c).ToList();
+        CuentaSeleccionada = CuentasBanco.FirstOrDefault() ?? "";
+        SaldoTotal = Movimientos.Sum(m => m.Ingreso - m.Gasto);
+
+        isLoading = false;
+    }
+
+    private async Task DescargarExcel()
+    {
+        // Implementa la generación de Excel usando una librería como ClosedXML o EPPlus en el backend.
+        // En Blazor WebAssembly, puedes generar un archivo CSV y descargarlo:
+        var movimientos = Movimientos.Where(m => m.CuentaBanco == CuentaSeleccionada).ToList();
+        var csv = new StringBuilder();
+        csv.AppendLine("Fecha,Tipo,Cliente,Descripción,Solicitante,Tipo Doc,Ingreso (Q),Gasto (Q),Saldo (Q)");
+        decimal saldo = 0;
+        foreach (var mov in movimientos)
+        {
+            saldo += mov.Ingreso - mov.Gasto;
+            csv.AppendLine($"{mov.Fecha:dd/MM/yyyy},{mov.Tipo},{mov.Cliente},{mov.Descripcion},{mov.Solicitante},{mov.TipoDoc},{mov.Ingreso},{mov.Gasto},{saldo}");
+        }
+        var bytes = Encoding.UTF8.GetBytes(csv.ToString());
+        var fileName = $"Reporte_{CuentaSeleccionada}_{DateTime.Now:yyyyMMdd}.csv";
+        await JS.InvokeVoidAsync("downloadFile", fileName, Convert.ToBase64String(bytes));
+    }
+
+    private async Task DescargarPdf()
+    {
+        // Para PDF, lo ideal es usar un servicio backend (por ejemplo, iTextSharp, DinkToPdf, etc.)
+        // En Blazor WebAssembly, puedes exportar a PDF usando JS interop con librerías como jsPDF.
+        await JS.InvokeVoidAsync("exportTableToPdf", "reporte-table", $"Reporte_{CuentaSeleccionada}_{DateTime.Now:yyyyMMdd}.pdf");
+    }
+
+    [Inject] private IJSRuntime JS { get; set; } = default!;
+}

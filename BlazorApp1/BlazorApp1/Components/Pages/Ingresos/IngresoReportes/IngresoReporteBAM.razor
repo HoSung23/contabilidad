@@ -1,0 +1,289 @@
+﻿@page "/ingreso-reporte-bam"
+@using BlazorApp1.Data
+@using BlazorApp1.Data.Models
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<ApplicationDbContext> DbContextFactory
+
+<h3>ESTADO DE CUENTA BAM</h3>
+
+<div class="mb-3 row">
+    <div class="col-md-3">
+        <label>Fecha Inicio:</label>
+        <InputDate @bind-Value="fechaInicio" class="form-control" />
+    </div>
+    <div class="col-md-3">
+        <label>Fecha Fin:</label>
+        <InputDate @bind-Value="fechaFin" class="form-control" />
+    </div>
+    <div class="col-md-3 d-flex align-items-end">
+        <button class="btn btn-primary" @onclick="CargarDatos">Generar Reporte</button>
+        <button class="btn btn-success ms-2" @onclick="ExportarExcel">Exportar a Excel</button>
+    </div>
+</div>
+
+@if (isLoading)
+{
+    <p>Cargando datos...</p>
+}
+else
+{
+    <div class="excel-table-container">
+        <table class="excel-table">
+            <thead>
+                <tr>
+                    <th>Fecha</th>
+                    <th>Tipo</th>
+                    <th>Cliente</th>
+                    <th>Concepto</th>
+                    <th># Factura</th>
+                    <th>Usuario</th>
+                    <th>Tipo Doc.</th>
+                    <th>Ingreso</th>
+                    <th>Gasto</th>
+                    <th>Saldo</th>
+                    <th>Nota</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (reporteItems.Any())
+                {
+                    @foreach (var item in reporteItems)
+                    {
+                        <tr>
+                            <td>@item.Fecha.ToString("dd/MM/yyyy")</td>
+                            <td>@item.TipoIngreso</td>
+                            <td>@item.Cliente</td>
+                            <td>@item.Concepto</td>
+                            <td>@item.NumeroFactura</td>
+                            <td>@item.Usuario</td>
+                            <td>@item.TipoDocumento</td>
+                            <td class="text-end">@(item.MontoIngreso > 0 ? item.MontoIngreso.ToString("N2") : "")</td>
+                            <td class="text-end">@(item.MontoGasto > 0 ? item.MontoGasto.ToString("N2") : "")</td>
+                            <td class="text-end">@item.Saldo.ToString("N2")</td>
+                        </tr>
+                    }
+                }
+                else
+                {
+                    <tr>
+                        <td colspan="10" class="text-center">No hay datos disponibles para el período seleccionado.</td>
+                    </tr>
+                }
+            </tbody>
+            <tfoot>
+                <tr class="totals-row">
+                    <td colspan="7" class="text-end"><strong>Totales:</strong></td>
+                    <td class="text-end"><strong>@totalIngresos.ToString("N2")</strong></td>
+                    <td class="text-end"><strong>@totalGastos.ToString("N2")</strong></td>
+                    <td class="text-end"><strong>@saldoFinal.ToString("N2")</strong></td>
+                </tr>
+            </tfoot>
+        </table>
+    </div>
+}
+
+<style>
+    .excel-table-container {
+        overflow-x: auto;
+        margin-top: 20px;
+    }
+
+    .excel-table {
+        width: auto;
+        min-width: 50%;
+        border-collapse: collapse;
+        font-family: 'Calibri', sans-serif;
+        font-size: 14px;
+        table-layout: auto;
+    }
+
+    .excel-table th, .excel-table td {
+        border: 1px solid #d0d0d0;
+        padding: 6px 10px;
+        white-space: nowrap;
+    }
+    
+    .excel-table td.concepto-cell {
+        white-space: normal;
+        min-width: 200px;
+        max-width: 300px;
+    }
+
+    .excel-table th {
+        background-color: #f2f2f2;
+        font-weight: bold;
+        text-align: center;
+        position: sticky;
+        top: 0;
+        z-index: 10;
+    }
+
+    .excel-table tr:nth-child(even) {
+        background-color: #f9f9f9;
+    }
+
+    .excel-table tr:hover {
+        background-color: #e6f7ff;
+    }
+
+    .text-end {
+        text-align: right;
+    }
+
+    .totals-row {
+        background-color: #e6ffe6 !important;
+        font-weight: bold;
+    }
+</style>
+
+@code {
+    private DateTime fechaInicio = DateTime.Today.AddMonths(-1);
+    private DateTime fechaFin = DateTime.Today;
+    private List<ReporteItem> reporteItems = new();
+    private bool isLoading = false;
+    private decimal totalIngresos = 0;
+    private decimal totalGastos = 0;
+    private decimal saldoFinal = 0;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CargarDatos();
+    }
+
+    private async Task CargarDatos()
+    {
+        isLoading = true;
+        reporteItems.Clear();
+
+        try
+        {
+            await using var dbContext = await DbContextFactory.CreateDbContextAsync();
+            
+            // Obtener ingresos del período seleccionado
+            var ingresos = await dbContext.IngresosN
+                .Where(i => i.FechaRegistro >= fechaInicio && i.FechaRegistro <= fechaFin.AddDays(1).AddTicks(-1))
+                .OrderBy(i => i.FechaRegistro)
+                .ToListAsync();
+
+            decimal saldoAcumulado = 0;
+
+            // Obtener saldo inicial (si se requiere)
+            var saldoInicial = await dbContext.SaldoEmpresas
+                .Where(s => s.FechaRegistro < fechaInicio)
+                .OrderByDescending(s => s.FechaRegistro)
+                .Select(s => s.SaldoResultante)
+                .FirstOrDefaultAsync();
+
+            saldoAcumulado = saldoInicial;
+
+            // Procesar cada ingreso
+            foreach (var ingreso in ingresos)
+            {
+                decimal montoIngreso = (ingreso.MontoEfectivo ?? 0) + 
+                                      (ingreso.MontoDepositoEfectivo ?? 0) + 
+                                      (ingreso.MontoDepositoTransferencia ?? 0) + 
+                                      (ingreso.MontoCheque ?? 0);
+                
+                // Determinar si es ingreso o gasto según la lógica de negocio
+                decimal valorIngreso = 0;
+                decimal valorGasto = 0;
+
+                // Aquí puedes ajustar la lógica según tus reglas de negocio
+                // Por ejemplo, si ciertos conceptos o tipos de ingreso son en realidad gastos
+                if (ingreso.EstadoIngreso == "Confirmado")
+                {
+                    valorIngreso = montoIngreso;
+                    saldoAcumulado += valorIngreso;
+                }
+                else if (ingreso.EstadoIngreso == "Gasto")
+                {
+                    valorGasto = montoIngreso;
+                    saldoAcumulado -= valorGasto;
+                }
+
+                reporteItems.Add(new ReporteItem
+                {
+                    Fecha = ingreso.FechaRegistro,
+                    TipoIngreso = DeterminarTipoIngreso(ingreso),
+                    Cliente = ingreso.Cliente ?? "N/A",
+                    Concepto = ingreso.Concepto ?? "N/A",
+                    NumeroFactura = ingreso.NumeroFactura ?? "N/A",
+                    Usuario = ingreso.Usuario ?? "N/A",
+                    TipoDocumento = DeterminarTipoDocumento(ingreso),
+                    MontoIngreso = valorIngreso,
+                    MontoGasto = valorGasto,
+                    Saldo = saldoAcumulado
+                });
+            }
+
+            // Calcular totales
+            totalIngresos = reporteItems.Sum(r => r.MontoIngreso);
+            totalGastos = reporteItems.Sum(r => r.MontoGasto);
+            saldoFinal = saldoAcumulado;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error al cargar datos: {ex.Message}");
+            // Implementar manejo de errores apropiado
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private string DeterminarTipoIngreso(IngresoN ingreso)
+    {
+        // Lógica para determinar el tipo de ingreso basado en los datos
+        if (ingreso.MontoEfectivo > 0)
+            return "Efectivo";
+        else if (ingreso.MontoDepositoEfectivo > 0)
+            return "Depósito Efectivo";
+        else if (ingreso.MontoDepositoTransferencia > 0)
+            return "Transferencia";
+        else if (ingreso.MontoCheque > 0)
+            return "Cheque";
+        else
+            return "Otro";
+    }
+
+    private string DeterminarTipoDocumento(IngresoN ingreso)
+    {
+        // No existe la propiedad TipoDocumento en IngresoN.
+        // Puedes ajustar la lógica para mostrar información relevante.
+        // Por ejemplo, podrías mostrar el tipo según el método de ingreso:
+        if (ingreso.MontoEfectivo > 0)
+            return "Efectivo";
+        else if (ingreso.MontoDepositoEfectivo > 0)
+            return "Depósito";
+        else if (ingreso.MontoDepositoTransferencia > 0)
+            return "Transferencia";
+        else if (ingreso.MontoCheque > 0)
+            return "Cheque";
+        else
+            return "N/A";
+    }
+
+    private void ExportarExcel()
+    {
+        // Implementar la exportación a Excel
+        // Puedes usar una biblioteca como EPPlus o NPOI
+        // O implementar una solución de exportación a CSV
+        // Por ejemplo:
+        // await JSRuntime.InvokeVoidAsync("exportarTablaAExcel", "excel-table", "ReporteBAM.xlsx");
+    }
+
+    private class ReporteItem
+    {
+        public DateTime Fecha { get; set; }
+        public string TipoIngreso { get; set; } = "";
+        public string Cliente { get; set; } = "";
+        public string Concepto { get; set; } = "";
+        public string NumeroFactura { get; set; } = "";
+        public string Usuario { get; set; } = "";
+        public string TipoDocumento { get; set; } = "";
+        public decimal MontoIngreso { get; set; }
+        public decimal MontoGasto { get; set; }
+        public decimal Saldo { get; set; }
+    }
+}

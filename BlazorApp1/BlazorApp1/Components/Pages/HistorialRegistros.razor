@@ -1,0 +1,85 @@
+﻿@page "/registros-archivados"
+
+@rendermode InteractiveServer
+@using Data
+@using BlazorApp1.Data.Models
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<ApplicationDbContext> DbContextFactory
+@inject NavigationManager NavigationManager
+
+<h3 class="text-center">Registros Archivados</h3>
+
+<table class="table table-bordered">
+    <thead>
+        <tr>
+            <th>No.</th>
+            <th>Cliente</th>
+            <th>Asunto</th>
+            <th>Descripción</th>
+            <th>Fecha</th>
+            <th>Estado</th>
+            <th>Nota</th>
+        </tr>
+    </thead>
+    <tbody>
+        @if (Registros.Any())
+        {
+            @foreach (var registro in Registros)
+            {
+                <tr>
+                    <td>@registro.Id</td>
+                    <td>@registro.Cliente</td>
+                    <td>@registro.Asunto</td>
+                    <td>@registro.Descripcion</td>
+                    <td>@registro.Fecha.ToString("dd/MM/yyyy")</td>
+                    <td>@registro.Estado</td>
+                    <td>@registro.Nota</td>
+
+                    <td>
+                        <!-- Botones de acciones -->
+                        <button @onclick="() => VerDetalle(registro.Id)" class="btn btn-info">Ver</button>
+                    </td>
+
+                </tr>
+            }
+        }
+        else
+        {
+            <tr>
+                <td colspan="8" class="text-center">No hay registros disponibles</td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+@code {
+    private List<Registros> Registros { get; set; } = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CargarRegistros();
+    }
+
+    private void VerDetalle(int id)
+    {
+        NavigationManager.NavigateTo($"/registroDetalle/{id}");
+    }
+
+
+    private async Task CargarRegistros()
+    {
+        try
+        {
+            await using var dbContext = await DbContextFactory.CreateDbContextAsync();
+
+            // Filtrar registros cuyo estado sea "Archivados"
+            Registros = await dbContext.Registros
+                .Where(r => r.Estado == "Archivado")
+                .ToListAsync();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error al cargar los registros: {ex.Message}");
+        }
+    }
+}

@@ -1,0 +1,125 @@
+﻿@page "/registros-Diarios"
+@rendermode InteractiveServer
+
+@using BlazorApp1.Data.Models
+@using Microsoft.EntityFrameworkCore
+@using Microsoft.AspNetCore.Identity
+@using BlazorApp1.Data
+@inject IDbContextFactory<ApplicationDbContext> DbContextFactory
+@inject NavigationManager NavigationManager
+
+<h3 style="align-content: center; align-items:center">Registros Diarios</h3>
+
+<table class="table table-bordered">
+    <thead>
+        <tr>
+            <th>ID</th>
+            <th>Fecha</th>
+            <th>Nombre</th>
+            <th>Estado</th>
+            <th>Acciones</th>
+        </tr>
+    </thead>
+    <tbody>
+        @if (ReporteDiarios.Any())
+        {
+            @foreach (var reporte in ReporteDiarios)
+            {
+                <tr>
+                    <!-- Hacer que toda la fila sea un botón -->
+                    <td>
+                        <button class="btn btn-link text-decoration-none" @onclick="() => VerDetalles(reporte.id, reporte.fecha)">
+                            @reporte.id
+                        </button>
+                    </td>
+                    <td>
+                        <button class="btn btn-link text-decoration-none" @onclick="() => VerDetalles(reporte.id, reporte.fecha)">
+                            @reporte.fecha?.ToString("dd/MM/yyyy")
+                        </button>
+                    </td>
+                    <td>
+                        <button class="btn btn-link text-decoration-none" @onclick="() => VerDetalles(reporte.id, reporte.fecha)">
+                            @reporte.nombre
+                        </button>
+                    </td>
+                    <td>
+                        <button class="btn btn-link text-decoration-none" @onclick="() => VerDetalles(reporte.id, reporte.fecha)">
+                            @reporte.Estado
+                        </button>
+                    </td>
+                    <td>
+                        <!-- Botón para marcar como revisado -->
+                        <button class="btn btn-success" @onclick="() => MarcarRevisado(reporte)">Revisado</button>
+                    </td>
+                </tr>
+            }
+        }
+        else
+        {
+            <tr>
+                <td colspan="5" class="text-center">No hay registros disponibles</td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+@code {
+    private List<ReporteDiarioModel> ReporteDiarios { get; set; } = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CargarReportesDiarios();
+    }
+
+    private async Task CargarReportesDiarios()
+    {
+        try
+        {
+            await using var dbContext = await DbContextFactory.CreateDbContextAsync();
+
+            // Filtrar registros cuyo estado sea "nuevo"
+            ReporteDiarios = await dbContext.ReporteDiarioModels
+                .Where(r => r.Estado == "Nuevo")
+                .ToListAsync();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error al cargar los reportes diarios: {ex.Message}");
+        }
+    }
+
+    private void VerDetalles(int id, DateTime? FechaParameter)
+    {
+		var fechaString = FechaParameter.Value.ToString("yyyy-MM-dd");
+        // Navegar a la página de detalles del registro
+        NavigationManager.NavigateTo($"/registros-diarios/{id}/{fechaString}");
+    }
+
+    private async Task MarcarRevisado(ReporteDiarioModel reporte)
+    {
+        try
+        {
+            await using var dbContext = await DbContextFactory.CreateDbContextAsync();
+
+            // Buscar el registro en la base de datos
+            var registroDb = await dbContext.ReporteDiarioModels.FindAsync(reporte.id);
+            if (registroDb == null)
+            {
+                Console.WriteLine($"No se encontró el registro con ID: {reporte.id}");
+                return;
+            }
+
+            // Marcar como revisado
+            registroDb.Estado = "Revisado";
+            await dbContext.SaveChangesAsync();
+
+            // Actualizar el estado en la lista local
+            reporte.Estado = "Revisado";
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error al marcar como revisado: {ex.Message}");
+        }
+    }
+}
